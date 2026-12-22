@@ -7,7 +7,7 @@ MacroDelta will combine two lenses:
 1. **Objective trades and mid/late macro**: what a team gets back when it gives up a dragon, Voidgrubs, Herald or Baron.
 2. **First Selection series prep**: side, pick order and series-depth tendencies for an upcoming opponent.
 
-> Status: Phase 1 (ingestion). The pipeline builds `macrodelta.db`; there is no app to run yet.
+> Status: Phase 2 (read-only API). The web interface comes next.
 
 ## Data
 
@@ -21,14 +21,40 @@ hackathon/
 
 The data is proprietary and is not part of this repository. Match data is provided by GRID. This project is not endorsed by Riot Games.
 
-Set `STL_DATA_DIR` if the clone lives elsewhere. Everything below needs Python 3.14 and only the standard library:
+Set `STL_DATA_DIR` if the clone lives elsewhere. The pipeline and scripts need Python 3.14 and only the standard library:
 
 ```
 .venv\Scripts\python.exe -m macrodelta.ingest                (builds macrodelta.db)
-.venv\Scripts\python.exe -m unittest discover -s tests -t .  (rules, database and raw-feed checks)
 .venv\Scripts\python.exe scripts\contest_sensitivity.py      (how the contest radius was chosen)
 .venv\Scripts\python.exe scripts\inspect_data.py             (corpus inspection report)
 ```
+
+## API
+
+```
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.venv\Scripts\python.exe -m uvicorn backend.main:app --port 8080
+.venv\Scripts\python.exe -m pytest tests
+```
+
+Interactive docs are at `/api/docs`.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/health` | Always 200; `degraded` until the database is in place |
+| `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/status` | Optional demo gate |
+| `GET /api/meta` | Teams, eras, rules, thresholds, champion icon keys |
+| `GET /api/macro/summary` | What teams get back when they give up an objective |
+| `GET /api/macro/takes`, `GET /api/macro/takes/{take_id}` | Browse takes and replay one |
+| `GET /api/series/matrix` | Blue/Red by First/Second pick |
+| `GET /api/series/watchlist` | Signature picks and ban-out targets |
+
+| Variable | Effect |
+|---|---|
+| `DB_PATH` | Database location (default `./macrodelta.db`), always opened read-only |
+| `DEMO_PASSWORD` | When set, everything except health and auth needs the session cookie or `Authorization: Bearer <password>` |
+
+## Data handling
 
 `macrodelta.db` is derived from the licensed data, so it is git-ignored and must never be committed.
 
