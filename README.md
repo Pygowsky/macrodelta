@@ -2,12 +2,12 @@
 
 A League of Legends coaching platform for the Sky's The Limit 2026 Cloud9 x JetBrains Hackathon (Category 2).
 
-MacroDelta will combine two lenses:
+MacroDelta combines two lenses:
 
 1. **Objective trades and mid/late macro**: what a team gets back when it gives up a dragon, Voidgrubs, Herald or Baron.
 2. **First Selection series prep**: side, pick order and series-depth tendencies for an upcoming opponent.
 
-> Status: Phase 2 (read-only API). The web interface comes next.
+> Status: Phase 3 (web interface). Deployment comes next.
 
 ## Data
 
@@ -53,6 +53,20 @@ Interactive docs are at `/api/docs`.
 |---|---|
 | `DB_PATH` | Database location (default `./macrodelta.db`), always opened read-only |
 | `DEMO_PASSWORD` | When set, everything except health and auth needs the session cookie or `Authorization: Bearer <password>` |
+
+## Web interface
+
+Needs Node 24. Start the API on port 8080 first; Vite forwards `/api` to it, so the session cookie stays on one origin.
+
+```
+cd frontend
+npm install
+npm run dev        (http://localhost:5173)
+npm run build      (type check and production build in frontend/dist)
+npm test           (replay trail and map projection tests)
+```
+
+React, TypeScript and Vite only; the replay map is plain SVG. The map image and champion icons load from Riot's Data Dragon at runtime. The team, era, lens and selected take are kept in the URL, so a view can be bookmarked.
 
 ## Data handling
 

@@ -182,3 +182,29 @@ def test_roster_replacements_are_not_flex_picks(data):
     """Zven and Tactical both played Ezreal for Cloud9 in 2026, but never in the same line-up."""
     champions = {c["champion"]: c for c in data("/api/series/watchlist", team_id=C9, era="2026", limit=50)["champions"]}
     assert "signature" in champions["Ezreal"]["tags"] and "flex" not in champions["Ezreal"]["tags"]
+
+
+def test_split_stints_are_marked(data):
+    """APA and Loki both played Orianna mid for Cloud9 in 2026, never in the same line-up."""
+    champions = {c["champion"]: c for c in data("/api/series/watchlist", team_id=C9, era="2026", limit=50)["champions"]}
+    orianna = champions["Orianna"]
+    assert orianna["split_stint"] and {p["player_name"] for p in orianna["picked_by"]} == {"APA", "Loki"}
+    for c in champions.values():
+        assert sum(p["n"] for p in c["picked_by"]) == c["picks"]["n"]
+        assert len(c["picked_by"]) > 1 or not c["split_stint"]
+
+
+@pytest.mark.parametrize("order", ["asc", "desc"])
+def test_takes_sort_across_all_pages(data, order):
+    def every(sort):
+        pages = [data("/api/macro/takes", team_id=C9, era="2026", sort=sort, order=order, limit=100, offset=o) for o in range(0, 500, 100)]
+        rows = [t for p in pages for t in p["takes"]]
+        assert len(rows) == len({t["take_id"] for t in rows}) == pages[0]["n"]
+        return rows
+
+    gold = [t["gold_diff_delta_60s"] * (1 if t["role"] == "taking" else -1) for t in every("gold")]
+    assert gold == sorted(gold, reverse=order == "desc")
+    clock = [t["clock_s"] for t in every("clock")]
+    assert clock == sorted(clock, reverse=order == "desc")
+    major = [t["epics"] + t["inhibitors"] + t["towers"] > 0 for t in every("return")]
+    assert major == sorted(major, reverse=order == "desc")

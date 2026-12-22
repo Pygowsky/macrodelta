@@ -142,7 +142,7 @@ def watchlist(
     n_games, n_series, wins = db.execute(f"SELECT COUNT(*), COUNT(DISTINCT g.series_id), COALESCE(SUM(g.winner_team_id = ?), 0) {team_games}", [team_id, *mine]).fetchone()
 
     picks = [dict(r) for r in db.execute(f"""
-        SELECT p.player_id, TRIM(p.player_name) AS player_name, p.champion, g.series_id, g.game_id, g.winner_team_id = p.team_id AS won, p.kills, p.deaths, p.assists
+        SELECT p.player_id, TRIM(p.player_name) AS player_name, p.champion, g.series_id, g.game_id, s.start_utc, g.winner_team_id = p.team_id AS won, p.kills, p.deaths, p.assists
         FROM game_players p JOIN games g USING (game_id) JOIN series s USING (series_id) WHERE {where} AND p.team_id = ? ORDER BY s.start_utc, g.game_no""", mine)]
     bans = [dict(r) for r in db.execute(f"""
         SELECT d.champion, d.team_id = ? AS own, COUNT(*) AS n, COUNT(DISTINCT g.series_id) AS series, SUM(g.game_no = 1) AS game_1
@@ -169,6 +169,14 @@ def watchlist(
     def pick_record(rows):
         n, won = len(rows), sum(r["won"] for r in rows)
         return {"n": n, "wins": won, "win_rate": rate(won, n)}
+
+    def picked_by(rows):
+        """Who picked it, with each player's first and last game for the team in this scope."""
+        counts = defaultdict(int)
+        for r in rows:
+            counts[r["player_id"]] += 1
+        return [{"player_name": players[i][-1]["player_name"], "n": n, "team_games": len(players[i]), "first_game_utc": players[i][0]["start_utc"],
+                 "last_game_utc": players[i][-1]["start_utc"]} for i, n in sorted(counts.items(), key=lambda kv: -kv[1])]
 
     pools, signatures = [], defaultdict(list)
     for player_id, rows in players.items():
@@ -202,6 +210,7 @@ def watchlist(
             ("flex", any(pair in teammates for pair in combinations(sorted(i for i, c in pickers.items() if c >= 2), 2)))) if on]
         champions.append({
             "champion": champion, "icon_key": icon_key(champion), "tags": tags, "picks": {**pick_record(rows), "low_sample": len(rows) < LOW_SAMPLE},
+            "picked_by": picked_by(rows), "split_stint": any(pair not in teammates for pair in combinations(sorted(pickers), 2)),
             "signature_of": signatures.get(champion, []), "bans_against": banned,
             "objective_profile": objective_profile([by_game[r["game_id"]] for r in rows if r["game_id"] in by_game],
                                                    share(profile, "contest"), share(profile, "major_return")),

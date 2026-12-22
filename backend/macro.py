@@ -103,6 +103,11 @@ TAKE_COLUMNS = f"""o.take_id, o.game_id, g.series_id, g.game_no, g.patch, g.era,
     CASE WHEN o.team_id = g.blue_team_id THEN 'blue' ELSE 'red' END AS team_side,
     o.contest_class, o.allies_near, o.enemies_2000, o.enemies_3000, o.enemies_dead, {FORCED_GIVE_SQL} AS forced_give, o.gold_diff,
     w.trade_class, w.towers, w.plates, w.inhibitors, w.epics, w.conceding_kills, w.taking_kills, w.gold_diff_delta_60s, w.truncated"""
+GOLD_FOR_TEAM_SQL = "w.gold_diff_delta_60s * CASE WHEN o.team_id = :team THEN 1 ELSE -1 END"
+CONTEST_ORDER_SQL = "CASE o.contest_class WHEN 'give' THEN 0 WHEN 'unclear' THEN 1 ELSE 2 END"
+TRADE_ORDER_SQL = "CASE w.trade_class " + " ".join(f"WHEN '{c}' THEN {len(TRADE_CLASSES) - i}" for i, c in enumerate(TRADE_CLASSES)) + " END"
+SORT_SQL = {"date": "s.start_utc", "clock": "o.clock_s", "objective": "o.family", "contest": CONTEST_ORDER_SQL,
+            "return": f"{MAJOR_SQL} {{dir}}, {TRADE_ORDER_SQL}", "gold": GOLD_FOR_TEAM_SQL}
 TAKE_FROM = TAKES_FROM + " JOIN teams tk ON tk.team_id = o.team_id JOIN teams ot ON ot.team_id = w.other_team_id"
 
 
@@ -112,6 +117,8 @@ def takes(
     role: Literal["conceding", "taking", "any"] = "any",
     trade_class: TradeClass | None = None,
     exclude_truncated: bool = False,
+    sort: Literal["date", "clock", "objective", "contest", "return", "gold"] = Query("date", description="Applied to every matching take, not just the page. gold is from the team's side."),
+    order: Literal["asc", "desc"] = "desc",
     limit: int = Query(25, ge=1, le=100),
     offset: int = Query(0, ge=0),
     filters: TakeFilter = Depends(),
@@ -132,11 +139,14 @@ def takes(
     if filters.exclude_forced_gives:
         where += f" AND NOT {FORCED_GIVE_SQL}"
     n = db.execute(f"SELECT COUNT(*) {TAKES_FROM} WHERE {where}", args).fetchone()[0]
+    ordering = SORT_SQL[sort].replace("{dir}", order)
+    if sort == "gold":
+        ordering, args = ordering.replace(":team", "?"), [*args, team_id]
     rows = db.execute(f"""SELECT {TAKE_COLUMNS} {TAKE_FROM} WHERE {where}
-                          ORDER BY s.start_utc DESC, g.series_id, g.game_no, o.clock_s, o.take_id LIMIT ? OFFSET ?""", [*args, limit, offset])
+                          ORDER BY {ordering} {order}, s.start_utc DESC, g.series_id, g.game_no, o.clock_s, o.take_id LIMIT ? OFFSET ?""", [*args, limit, offset])
     return {
         "n": n, "limit": limit, "offset": offset, "team": team,
-        "scope": {**filters.scope(), "role": role, "trade_class": trade_class, "exclude_truncated": exclude_truncated},
+        "scope": {**filters.scope(), "role": role, "trade_class": trade_class, "exclude_truncated": exclude_truncated, "sort": sort, "order": order},
         "takes": [{**dict(r), "role": "taking" if r["team_id"] == team_id else "conceding"} for r in rows],
         "caveats": caveats(*filters.caveat_codes(), n == 0 and "no_games"),
     }
