@@ -1,0 +1,24 @@
+# Allow only what the Dockerfile copies, so nothing licensed or secret can reach a build, local or remote.
+*
+!backend/
+!macrodelta/
+!frontend/
+
+# Never, wherever they are
+stl-hackathon-2026-grid-starter/
+data_cache/
+macrodelta.db
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.duckdb
+**/*.parquet
+**/*.jsonl
+**/*.zst
+**/.env
+**/.env.*
+.git/
+.venv/
+**/node_modules/
+**/__pycache__/
+frontend/dist/

@@ -1,7 +1,7 @@
 """MacroDelta API.
 
 Run from the repo root: .venv\\Scripts\\python.exe -m uvicorn backend.main:app --port 8080
-Environment: DB_PATH (default ./macrodelta.db), DEMO_PASSWORD (optional gate).
+Environment: DB_PATH (default ./macrodelta.db), DEMO_PASSWORD (optional gate), SESSION_SECRET (keeps sessions across restarts).
 """
 
 import logging
@@ -10,8 +10,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from starlette.middleware.gzip import GZipMiddleware
 
-from . import auth, db, macro, meta, series
+from . import auth, db, macro, meta, series, spa
 
 log = logging.getLogger("uvicorn.error")
 
@@ -22,10 +23,13 @@ async def lifespan(_: FastAPI):
     ready, _, reason = db.status()
     if not ready:
         log.warning("Starting in degraded mode: %s", reason)
+    if auth.password() and not auth.session_secret():
+        log.warning("SESSION_SECRET is not set: everyone is signed out when this process stops.")
     yield
 
 
-app = FastAPI(title="MacroDelta API", version="0.2.0", lifespan=lifespan, docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
+app = FastAPI(title="MacroDelta API", version="0.4.0", lifespan=lifespan, docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
 @app.middleware("http")
@@ -62,5 +66,6 @@ def health():
     return {**body, "row_counts": row_counts} if ready else {**body, "reason": reason}
 
 
-for module in (auth, meta, macro, series):
+# spa answers every path that is left, so it must stay last.
+for module in (auth, meta, macro, series, spa):
     app.include_router(module.router)

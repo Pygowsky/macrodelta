@@ -13,6 +13,7 @@ DB = ROOT / "macrodelta.db"
 @pytest.fixture(autouse=True)
 def clean_environment(monkeypatch):
     monkeypatch.delenv("DEMO_PASSWORD", raising=False)
+    monkeypatch.delenv("SESSION_SECRET", raising=False)
     monkeypatch.delenv("DB_PATH", raising=False)
     auth.failures.clear()
 

@@ -7,7 +7,7 @@ MacroDelta combines two lenses:
 1. **Objective trades and mid/late macro**: what a team gets back when it gives up a dragon, Voidgrubs, Herald or Baron.
 2. **First Selection series prep**: side, pick order and series-depth tendencies for an upcoming opponent.
 
-> Status: Phase 3 (web interface). Deployment comes next.
+> Status: Phase 4 (container and Fly.io configuration).
 
 ## Data
 
@@ -53,6 +53,7 @@ Interactive docs are at `/api/docs`.
 |---|---|
 | `DB_PATH` | Database location (default `./macrodelta.db`), always opened read-only |
 | `DEMO_PASSWORD` | When set, everything except health and auth needs the session cookie or `Authorization: Bearer <password>` |
+| `SESSION_SECRET` | Signs session cookies. Set it in production; without it everyone is signed out when the server restarts |
 
 ## Web interface
 
@@ -67,6 +68,23 @@ npm test           (replay trail and map projection tests)
 ```
 
 React, TypeScript and Vite only; the replay map is plain SVG. The map image and champion icons load from Riot's Data Dragon at runtime. The team, era, lens and selected take are kept in the URL, so a view can be bookmarked.
+
+## Production container
+
+After `npm run build`, the API also serves `frontend/dist`, so the whole app runs on one port:
+
+```
+.venv\Scripts\python.exe -m uvicorn backend.main:app --port 8080      (http://localhost:8080)
+```
+
+The `Dockerfile` packages the same thing. The image never contains the database: it is read from `DB_PATH`, and until it is there `/api/health` answers 200 with `degraded`.
+
+```
+docker build -t macrodelta .
+docker run --rm -p 8080:8080 --env-file .env -v "/path/to/folder-with-db:/data" macrodelta
+```
+
+`fly.toml` runs it on Fly.io with a volume at `/data`. `DEMO_PASSWORD` and `SESSION_SECRET` are Fly secrets. Upload the database under a temporary name and rename it, because `fly sftp put` never overwrites a file and the app should never see half of one.
 
 ## Data handling
 

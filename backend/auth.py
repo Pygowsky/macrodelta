@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import os
+import secrets
 import time
 from collections import defaultdict, deque
 from functools import lru_cache
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field
 COOKIE = "macrodelta_session"
 SESSION_S = 12 * 3600
 MAX_FAILURES, FAILURE_WINDOW_S = 10, 60
+EPHEMERAL_SECRET = secrets.token_hex(32)  # used when SESSION_SECRET is unset: sessions then end with the process
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 failures = defaultdict(deque)
@@ -22,14 +24,18 @@ def password():
     return os.environ.get("DEMO_PASSWORD") or None
 
 
+def session_secret():
+    return os.environ.get("SESSION_SECRET") or None
+
+
 @lru_cache(maxsize=4)
-def signing_key(secret):
-    # Derived from the password, so sessions survive restarts and end when the password changes.
-    return hashlib.pbkdf2_hmac("sha256", secret.encode(), b"macrodelta-session", 200_000)
+def signing_key(secret, session):
+    # Both values feed the key, so changing either one ends every session.
+    return hashlib.pbkdf2_hmac("sha256", secret.encode(), b"macrodelta-session" + session.encode(), 200_000)
 
 
 def sign(secret, expires):
-    return hmac.new(signing_key(secret), str(expires).encode(), hashlib.sha256).hexdigest()
+    return hmac.new(signing_key(secret, session_secret() or EPHEMERAL_SECRET), str(expires).encode(), hashlib.sha256).hexdigest()
 
 
 def same(a, b):
@@ -52,6 +58,7 @@ def is_authorized(request: Request):
 
 
 def client(request: Request):
+    # Behind Fly Proxy request.client is the proxy itself, shared by every visitor. Fly-Client-IP is the visitor.
     return request.headers.get("fly-client-ip") or (request.client.host if request.client else "unknown")
 
 
@@ -79,7 +86,7 @@ def login(body: Login, request: Request, response: Response):
         failures[client(request)].append(time.monotonic())
         raise HTTPException(401, "Wrong password.")
     expires = int(time.time()) + SESSION_S
-    https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+    https = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip().lower() == "https"
     response.set_cookie(COOKIE, f"{expires}.{sign(secret, expires)}", max_age=SESSION_S, httponly=True, secure=https, samesite="lax", path="/api")
     return {"authenticated": True, "auth_required": True}
 

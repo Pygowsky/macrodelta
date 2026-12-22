@@ -1,0 +1,30 @@
+# DEMO_PASSWORD and SESSION_SECRET are Fly secrets. Never put them here.
+app = "macrodelta"
+primary_region = "lax"
+
+[env]
+  DB_PATH = "/data/macrodelta.db"
+
+[[mounts]]
+  source = "macrodelta_data"
+  destination = "/data"
+  initial_size = "1gb"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  # Returns 200 even while the database is missing, so the first deploy passes before the upload.
+  [[http_service.checks]]
+    method = "GET"
+    path = "/api/health"
+    grace_period = "10s"
+    interval = "30s"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"

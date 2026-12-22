@@ -2,7 +2,7 @@
 
 import pytest
 
-from backend import auth
+from backend import auth, spa
 from backend.db import connect
 from tests.conftest import DB
 
@@ -115,3 +115,79 @@ def test_bearer_token(client, gated):
 def test_repeated_failures_are_throttled(client, gated):
     codes = [client.post("/api/auth/login", json={"password": "wrong"}).status_code for _ in range(auth.MAX_FAILURES + 1)]
     assert codes == [401] * auth.MAX_FAILURES + [429]
+
+
+def test_throttling_is_per_visitor_behind_fly_proxy(client, gated):
+    attempt = lambda ip, password="wrong": client.post("/api/auth/login", json={"password": password}, headers={"Fly-Client-IP": ip}).status_code
+    assert [attempt("203.0.113.7") for _ in range(auth.MAX_FAILURES + 1)] == [401] * auth.MAX_FAILURES + [429]
+    assert attempt("203.0.113.7", SECRET) == 429
+    assert attempt("198.51.100.9", SECRET) == 200
+    # Without the header the connection's own address counts, and it has no failures yet.
+    assert client.post("/api/auth/login", json={"password": SECRET}).status_code == 200
+
+
+@pytest.mark.parametrize("proto, secure", [(None, False), ("http", False), ("https", True), ("HTTPS, http", True)])
+def test_secure_flag_follows_the_visitors_protocol(client, gated, proto, secure):
+    response = client.post("/api/auth/login", json={"password": SECRET}, headers={"X-Forwarded-Proto": proto} if proto else {})
+    assert ("Secure" in response.headers["set-cookie"]) is secure
+
+
+def test_session_secret_keeps_sessions_across_restarts(client, gated, monkeypatch):
+    opens = lambda cookie: client.get("/api/openapi.json", headers={"Cookie": f"{auth.COOKIE}={cookie}"}).status_code
+    restart = lambda: monkeypatch.setattr(auth, "EPHEMERAL_SECRET", auth.secrets.token_hex(32))
+    cookie = lambda: f"99999999999.{auth.sign(SECRET, 99999999999)}"
+
+    unset = cookie()
+    assert opens(unset) == 200
+    restart()
+    assert opens(unset) == 401
+
+    monkeypatch.setenv("SESSION_SECRET", "test-only-signing-value")
+    stable = cookie()
+    restart()
+    assert opens(stable) == 200
+    monkeypatch.setenv("SESSION_SECRET", "another-value")
+    assert opens(stable) == 401
+
+
+@pytest.fixture
+def dist(monkeypatch, tmp_path):
+    folder = tmp_path / "dist"
+    (folder / "assets").mkdir(parents=True)
+    (folder / "index.html").write_text("<title>MacroDelta</title>")
+    (folder / "assets" / "index-abc.js").write_text("export {}")
+    (tmp_path / "outside.txt").write_text("private")
+    monkeypatch.setattr(spa, "DIST", folder)
+    return folder
+
+
+def test_frontend_is_served_without_shadowing_the_api(client, dist):
+    for path in ("/", "/index.html", "/prep", "/some/deep/link?team=54198"):
+        response = client.get(path)
+        assert (response.status_code, response.text, response.headers["cache-control"]) == (200, "<title>MacroDelta</title>", "no-cache"), path
+    asset = client.get("/assets/index-abc.js")
+    assert asset.text == "export {}" and "javascript" in asset.headers["content-type"] and "immutable" in asset.headers["cache-control"]
+    assert client.head("/").status_code == 200
+    assert client.get("/assets/index-old.js").status_code == 404
+    for path in ("/api", "/api/", "/api/unknown", "/api/macro/unknown"):
+        response = client.get(path)
+        assert (response.status_code, response.json()) == (404, {"detail": "Not found."}), path
+    assert client.get("/api/health").json()["status"] in ("ok", "degraded")
+    assert client.post("/prep").status_code == 405
+
+
+def test_frontend_never_serves_files_outside_dist(client, dist):
+    for path in ("/../outside.txt", "/%2e%2e/outside.txt", "/..%2foutside.txt", "/..%5coutside.txt", "/assets/..%2f..%2foutside.txt", "/%00", "/C:%5cWindows%5cwin.ini"):
+        response = client.get(path)
+        assert "private" not in response.text and response.status_code in (200, 404), path
+
+
+def test_login_page_loads_while_the_api_is_gated(client, gated, dist):
+    assert client.get("/").status_code == client.get("/assets/index-abc.js").status_code == client.get("/api/health").status_code == 200
+    assert client.get("/api/unknown").status_code == client.get("/api").status_code == 401
+
+
+def test_without_a_build_the_api_still_works(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(spa, "DIST", tmp_path / "missing")
+    assert client.get("/").status_code == 404
+    assert client.get("/api/health").status_code == 200
