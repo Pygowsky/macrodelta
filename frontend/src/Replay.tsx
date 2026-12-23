@@ -2,10 +2,10 @@ import { useEffect, useId, useMemo, useState } from 'react'
 import type { GoldPoint, Meta, Side, TakeDetail, Team, WindowEvent } from './api'
 import { useApi } from './api'
 import { CONTEST, clock, day, objectiveName, offset, signed, structureName, TRADE } from './format'
-import { MAP_SIZE, spotAt, toScreen, trail } from './trails'
+import type { Gap } from './trails'
+import { advance, findGaps, FROM, gapAt, gapRate, MAP_SIZE, spotAt, TO, toScreen, trail } from './trails'
 import { Problem, Segmented } from './ui'
 
-const FROM = -60, TO = 60
 const MAP_VERSIONS = ['16.24.1', '15.24.1']
 const TRAIL_S = { short: 15, full: 120, off: 0 }
 type TrailMode = keyof typeof TRAIL_S
@@ -38,19 +38,22 @@ function Player({ data, team, meta }: { data: TakeDetail; team: Team; meta: Meta
   const [speed, setSpeed] = useState<'5' | '10' | '20'>('10')
   const [mode, setMode] = useState<TrailMode>('short')
   const events = useMemo(() => mergeEvents(data.window_events), [data])
+  const gaps = useMemo(() => findGaps(data.window_positions, data.game.duration_s - data.objective_take.clock_s), [data])
+  const gap = gapAt(gaps, t)
+  const skipping = playing && gap !== null && gapRate(gap, Number(speed)) > Number(speed)
 
   useEffect(() => {
     if (!playing) return
     let previous = performance.now(), id = 0
     const tick = (now: number) => {
-      const step = (now - previous) / 1000 * Number(speed)
+      const seconds = (now - previous) / 1000
       previous = now
-      setT(value => Math.min(TO, value + step))
+      setT(value => advance(value, seconds, Number(speed), gaps))
       id = requestAnimationFrame(tick)
     }
     id = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(id)
-  }, [playing, speed])
+  }, [playing, speed, gaps])
   useEffect(() => { if (t >= TO) setPlaying(false) }, [t])
 
   const sideOf = (teamId: string): Side => teamId === game.blue_team_id ? 'blue' : 'red'
@@ -72,19 +75,20 @@ function Player({ data, team, meta }: { data: TakeDetail; team: Team; meta: Meta
         <p>{nameOf(take.team_id)} took it. {nameOf(trade.other_team_id)}: <b>{CONTEST[take.contest_class].toLowerCase()}</b> ({take.enemies_2000} near the pit, {take.enemies_dead} dead), {TRADE[trade.trade_class].toLowerCase()}.</p>
         <p className="sides"><span><i className="dot blue" />{game.blue_team_name}</span><span><i className="dot red" />{game.red_team_name}</span></p>
       </header>
-      <RiftMap data={data} events={events} t={t} trailS={TRAIL_S[mode]} meta={meta} sideOf={sideOf} />
+      <RiftMap data={data} events={events} t={t} gap={gap} trailS={TRAIL_S[mode]} meta={meta} sideOf={sideOf} />
       <div className="transport">
         <button type="button" className="button primary play" onClick={togglePlay}>{playing ? 'Pause' : 'Play'}</button>
-        <output>{offset(t)} <span>{clock(take.clock_s + t)}</span></output>
+        <output className={skipping ? 'skipping' : undefined}>{offset(t)} <span>{clock(take.clock_s + t)}</span><i title="Fast-forwarding through a stretch without positions">▸▸</i></output>
         <Segmented label="Playback speed" value={speed} onChange={setSpeed} options={[{ value: '5', label: '5×' }, { value: '10', label: '10×' }, { value: '20', label: '20×' }]} />
         <Segmented<TrailMode> label="Movement trails" value={mode} onChange={setMode} options={[{ value: 'short', label: '15s trail', title: 'Trails break at deaths, recalls and teleports.' }, { value: 'full', label: 'Full' }, { value: 'off', label: 'Off' }]} />
       </div>
       <div className="scrub">
         <div className="ticks" aria-hidden="true">
+          {gaps.map(g => <b key={g.from} className="gap" style={{ left: `${(g.from - FROM) / (TO - FROM) * 100}%`, width: `${(g.to - g.from) / (TO - FROM) * 100}%` }} />)}
           <i className="tick objective" style={{ left: '50%' }} />
           {events.map(e => <i key={e.seq} className={`tick ${e.kind} ${sideOf(e.team_id)}`} style={{ left: `${(e.offset_s - FROM) / (TO - FROM) * 100}%` }} />)}
         </div>
-        <input type="range" min={FROM} max={TO} step={0.5} value={t} onChange={e => seek(Number(e.target.value))} aria-label="Seconds from the take" aria-valuetext={`${offset(t)}, ${clock(take.clock_s + t)} game time`} />
+        <input type="range" min={FROM} max={TO} step={0.5} value={t} onChange={e => seek(Number(e.target.value))} aria-label="Seconds from the take" aria-valuetext={`${offset(t)}, ${clock(take.clock_s + t)} game time${gap ? ', no positions' : ''}`} />
         <div className="scale" aria-hidden="true"><span>{offset(FROM)}</span><span>{offset(-30)}</span><span>Take</span><span>{offset(30)}</span><span>{offset(TO)}</span></div>
       </div>
       <GoldLine points={data.gold_timeline} t={t} sign={team.team_id === take.team_id ? 1 : -1} team={team.name} swing={trade.gold_diff_delta_60s} />
@@ -94,6 +98,7 @@ function Player({ data, team, meta }: { data: TakeDetail; team: Team; meta: Meta
         <li><svg viewBox="-20 -20 40 40"><rect x="-8" y="-8" width="16" height="16" rx="2" /></svg>Plate</li>
         <li><svg viewBox="-20 -20 40 40"><path className="cross" d="M-11-11 11 11M11-11-11 11" /></svg>Kill</li>
         <li>Color: gaining team</li>
+        {gaps.length > 0 && <li><b className="gap" />No positions</li>}
       </ul>
       <details className="log" open>
         <summary>Window log <span className="n">{events.length} events</span></summary>
@@ -107,7 +112,7 @@ function Player({ data, team, meta }: { data: TakeDetail; team: Team; meta: Meta
   )
 }
 
-function RiftMap({ data, events, t, trailS, meta, sideOf }: { data: TakeDetail; events: (WindowEvent & { times: number })[]; t: number; trailS: number; meta: Meta; sideOf: (teamId: string) => Side }) {
+function RiftMap({ data, events, t, gap, trailS, meta, sideOf }: { data: TakeDetail; events: (WindowEvent & { times: number })[]; t: number; gap: Gap | null; trailS: number; meta: Meta; sideOf: (teamId: string) => Side }) {
   const { objective_take: take, players, window_positions: frames, trail_rules: { step_s: step } } = data
   const [version, setVersion] = useState(0)
   const clip = useId()
@@ -135,13 +140,14 @@ function RiftMap({ data, events, t, trailS, meta, sideOf }: { data: TakeDetail; 
         {spots.map(({ p, spot }) => {
           if (!spot) return null
           const at = toScreen(spot.x, spot.y)
-          return <g key={p.slot} className={`champion ${p.side}${spot.alive ? '' : ' dead'}${spot.stale ? ' uncertain' : ''}`} transform={`translate(${at.x.toFixed(1)} ${at.y.toFixed(1)})`}>
-            <title>{`${p.player_name}, ${p.champion}${spot.alive ? '' : ' (dead)'}${spot.stale ? ' (no recent position)' : ''}`}</title>
+          return <g key={p.slot} className={`champion ${p.side}${spot.alive ? '' : ' dead'}${gap ? ' held' : ''}`} transform={`translate(${at.x.toFixed(1)} ${at.y.toFixed(1)})`}>
+            <title>{`${p.player_name}, ${p.champion}${spot.alive ? '' : ' (dead)'}${gap ? ' (last known spot)' : ''}`}</title>
             <circle r="24" />
             {p.icon_key ? <image href={meta.champions.icon_url.replace('{key}', p.icon_key)} x="-23" y="-23" width="46" height="46" clipPath={`url(#${clip})`} /> : <text>{p.champion.slice(0, 2)}</text>}
           </g>
         })}
       </svg>
+      {gap && <p className="gap-note">{gap.reason === 'ended' ? `Game ended at ${clock(data.game.duration_s)}.` : `No GRID positions (~${gap.to - gap.from}s gap).`} Icons show {gap.reason === 'before' ? 'first' : 'last'} known spots.</p>}
     </div>
   )
 }

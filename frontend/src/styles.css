@@ -144,6 +144,8 @@ i.contest { background: var(--gold-mark); } i.unclear { background: var(--unclea
 .replay h2 { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; } .replay h2 small { font-weight: 400; white-space: nowrap; }
 .replay .sides { display: flex; flex-wrap: wrap; gap: 0 1rem; margin: .1rem 0 .4rem; }
 .replay .sides span { display: inline-flex; align-items: center; }
+.map { position: relative; }
+.gap-note { position: absolute; left: 50%; bottom: .3rem; transform: translateX(-50%); padding: .1rem .55rem; border-radius: 4px; background: #0a111ee6; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font-size: .86rem; white-space: nowrap; pointer-events: none; }
 .map > svg { display: block; width: 100%; aspect-ratio: 1; background: #070c16; border-radius: 5px; }
 .rift { filter: saturate(.42) brightness(.62) hue-rotate(18deg); }
 .trail { fill: none; stroke-width: 5; stroke-linejoin: round; stroke-linecap: round; opacity: .75; }
@@ -151,7 +153,7 @@ i.contest { background: var(--gold-mark); } i.unclear { background: var(--unclea
 .champion circle { fill: #070c16; stroke-width: 5; }
 .champion.blue circle { stroke: var(--blue); } .champion.red circle { stroke: var(--red); }
 .champion.dead image { filter: grayscale(1) brightness(.45); } .champion.dead circle { stroke-width: 2.5; stroke-dasharray: 6 5; }
-.champion.uncertain { opacity: .5; }
+.champion.held { opacity: .62; } .champion.held circle { stroke-width: 5; stroke-dasharray: 11 8; }
 .champion text { fill: var(--ink); font-size: 20px; text-anchor: middle; dominant-baseline: central; }
 .pin { stroke: #070c16; stroke-width: 3; }
 .pin.blue { fill: var(--blue); } .pin.red { fill: var(--red); }
@@ -171,10 +173,13 @@ i.contest { background: var(--gold-mark); } i.unclear { background: var(--unclea
 .gold-line polyline { fill: none; stroke: var(--gold); stroke-width: 2; stroke-linejoin: round; }
 .gold-line line { stroke: var(--line-strong); } .gold-line .now { stroke: var(--ink); }
 .scrub .ticks { position: relative; height: .95rem; }
+.gap { background: repeating-linear-gradient(135deg, #5a6b8a80 0 2px, #5a6b8a1f 2px 6px); border-radius: 2px; }
+.ticks .gap { position: absolute; top: 0; bottom: -.95rem; }
+.key .gap { width: 1.1rem; height: .75rem; }
 .tick { position: absolute; width: 3px; margin-left: -1.5px; height: .45rem; border-radius: 1px; opacity: .85; }
 .tick.blue { top: 0; background: var(--blue); } .tick.red { bottom: 0; background: var(--red); }
 .tick.plate { opacity: .5; height: .28rem; } .tick.objective { height: 100%; background: var(--gold); opacity: 1; }
-.scrub input { appearance: none; display: block; width: calc(100% + 14px); margin: 0 -7px; height: 1.1rem; background: none; cursor: pointer; }
+.scrub input { position: relative; appearance: none; display: block; width: calc(100% + 14px); margin: 0 -7px; height: 1.1rem; background: none; cursor: pointer; }
 .scrub input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--line-strong); }
 .scrub input::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line-strong); }
 .scrub input::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--ink); border: 0; }
@@ -182,10 +187,11 @@ i.contest { background: var(--gold-mark); } i.unclear { background: var(--unclea
 .scale { display: flex; justify-content: space-between; font-size: .8rem; color: var(--ink-3); }
 .scale span { width: 0; display: flex; justify-content: center; white-space: nowrap; }
 .scale span:first-child { justify-content: flex-start; } .scale span:last-child { justify-content: flex-end; }
-.transport { display: flex; align-items: center; gap: .6rem; margin: .35rem 0; }
-.transport .play { width: 4.4rem; }
+.transport { display: flex; align-items: center; gap: .45rem; margin: .35rem 0; }
+.transport .play { width: 3.9rem; padding-inline: 0; }
 .transport output { flex: 1; font-weight: 600; white-space: nowrap; } .transport output span { color: var(--ink-3); font-weight: 400; margin-left: .3rem; }
-.transport .segmented button { padding: .15rem .45rem; font-size: .9rem; }
+.transport output i { visibility: hidden; margin-left: .3rem; font-style: normal; font-size: .8rem; color: var(--gold); } .transport .skipping i { visibility: visible; } .transport .skipping span { color: var(--gold); }
+.transport .segmented button { padding: .15rem .3rem; font-size: .9rem; }
 .log { border-top: 1px solid var(--line); padding-top: .4rem; }
 .log summary, .rules summary { cursor: pointer; color: var(--ink-2); }
 .log button { display: grid; grid-template-columns: 2.8rem auto 1fr; align-items: center; width: 100%; padding: .12rem .2rem; text-align: left; font-size: .9rem; border-radius: 3px; }
